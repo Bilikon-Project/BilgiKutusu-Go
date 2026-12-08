@@ -28,10 +28,51 @@ if id bilgikutusu-go >/dev/null 2>&1; then
   echo 'bilgikutusu-go kullanıcısı zaten var. Elle inceleme gerekli; kurulum durdu.' >&2
   exit 1
 fi
+# Geri alma yalnızca bu denemede ayrılan yolları kullanır.
+made_app=0 made_config=0 made_content=0 made_unit=0 made_user=0 tried_service=0
+rollback() {
+  local result=$?
+  trap - EXIT
+  if (( result == 0 )); then return; fi
+  echo 'Kurulum tamamlanamadı. Bu denemenin bıraktığı dosyalar geri alınıyor.' >&2
+  if (( tried_service )) && ! systemctl disable --now bilgikutusu-go.service; then
+    echo 'Hizmet güvenle durdurulamadı. Dosyalar korundu; yönetici incelemesi gerekli.' >&2
+    exit "$result"
+  fi
+  if (( made_unit )); then
+    rm -f -- "$UNIT"
+    systemctl daemon-reload || true
+  fi
+  if (( made_app )); then
+    rm -f -- "$APP_DIR/app.py" "$APP_DIR/LICENSE"
+    for name in index.html style.css app.js favicon.svg; do rm -f -- "$APP_DIR/web/$name"; done
+    rmdir -- "$APP_DIR/web" "$APP_DIR" 2>/dev/null || true
+  fi
+  if (( made_config )); then
+    rm -f -- "$CONFIG_DIR/config.json"
+    rmdir -- "$CONFIG_DIR" 2>/dev/null || true
+  fi
+  if (( made_content )); then
+    if cmp -s -- "$SOURCE_DIR/content/Belgeler/Baslangic.txt" "$CONTENT_DIR/Belgeler/Baslangic.txt"; then
+      rm -f -- "$CONTENT_DIR/Belgeler/Baslangic.txt"
+    fi
+    rmdir -- "$CONTENT_DIR/Belgeler" "$CONTENT_DIR/Kitaplar" "$CONTENT_DIR/Gorseller" "$CONTENT_DIR" "${CONTENT_DIR%/*}" 2>/dev/null || true
+  fi
+  if (( made_user )); then userdel bilgikutusu-go || true; fi
+  exit "$result"
+}
+for source in app/app.py LICENSE app/web/index.html app/web/style.css app/web/app.js app/web/favicon.svg content/Belgeler/Baslangic.txt install/bilgikutusu-go.service; do
+  [[ -r "$SOURCE_DIR/$source" && -f "$SOURCE_DIR/$source" ]] || { echo "Kurulum dosyası eksik: $source" >&2; exit 1; }
+done
+trap rollback EXIT
 useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin bilgikutusu-go
+made_user=1
+mkdir -m 0755 -- "$APP_DIR"; made_app=1
+mkdir -m 0755 -- "$CONFIG_DIR"; made_config=1
+mkdir -m 0755 -- "${CONTENT_DIR%/*}"; made_content=1
 install -d -m 0755 "$APP_DIR/web" "$CONFIG_DIR" "$CONTENT_DIR/Belgeler" "$CONTENT_DIR/Kitaplar" "$CONTENT_DIR/Gorseller"
 install -m 0644 "$SOURCE_DIR/app/app.py" "$SOURCE_DIR/LICENSE" "$APP_DIR/"
-install -m 0644 "$SOURCE_DIR"/app/web/* "$APP_DIR/web/"
+for name in index.html style.css app.js favicon.svg; do install -m 0644 "$SOURCE_DIR/app/web/$name" "$APP_DIR/web/"; done
 install -m 0644 "$SOURCE_DIR/content/Belgeler/Baslangic.txt" "$CONTENT_DIR/Belgeler/"
 python3 - "$CONFIG_DIR/config.json" "$CONTENT_DIR" <<'PY'
 import json, sys
@@ -42,9 +83,12 @@ Path(sys.argv[1]).write_text(json.dumps({
 }, ensure_ascii=False, indent=2)+'\n')
 PY
 chmod 0644 "$CONFIG_DIR/config.json"
-install -m 0644 "$SOURCE_DIR/install/bilgikutusu-go.service" "$UNIT"
+(set -o noclobber; cat "$SOURCE_DIR/install/bilgikutusu-go.service" > "$UNIT")
+made_unit=1
+chmod 0644 "$UNIT"
 runuser -u bilgikutusu-go -- python3 "$APP_DIR/app.py" --config "$CONFIG_DIR/config.json" --check
 systemctl daemon-reload
+tried_service=1
 systemctl enable --now bilgikutusu-go.service
 python3 - <<'PY'
 import json, time, urllib.request
