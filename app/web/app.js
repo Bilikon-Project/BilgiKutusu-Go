@@ -81,6 +81,7 @@ async function load() {
     breadcrumbs();
     const response = await fetch(`/api/list?path=${encodeURIComponent(state.path)}`, {signal:controller.signal, cache:'no-store'});
     const data = await response.json();
+    if (state.controller !== controller) return;
     if (!response.ok) throw new Error(data.error || 'İçerik yüklenemedi.');
     state.entries = data.entries; state.loaded = true;
     $('connection').textContent = 'Depoya bağlı'; $('connection').className = 'connection online';
@@ -97,6 +98,12 @@ async function load() {
     if (state.controller === controller) { $('refresh').disabled = false; $('grid').setAttribute('aria-busy','false'); }
   }
 }
+document.querySelector('.skip').addEventListener('click', event => {
+  event.preventDefault();
+  const files = $('files');
+  files.focus({preventScroll: true});
+  files.scrollIntoView({block: 'start'});
+});
 $('search').addEventListener('input',render);
 $('filter').addEventListener('change',render);
 $('refresh').addEventListener('click',load);
