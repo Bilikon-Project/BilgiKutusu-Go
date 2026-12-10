@@ -55,10 +55,11 @@ function card(entry) {
   item.append(bottom);
   return item;
 }
+function searchKey(value) { return value.normalize('NFC').toLocaleLowerCase('tr'); }
 function render() {
   if (!state.loaded) return;
-  const term = $('search').value.toLocaleLowerCase('tr').trim(), type = $('filter').value;
-  const entries = state.entries.filter(e => e.name.toLocaleLowerCase('tr').includes(term) && (type === 'all' || category(e) === type));
+  const term = searchKey($('search').value).trim(), type = $('filter').value;
+  const entries = state.entries.filter(e => searchKey(e.name).includes(term) && (type === 'all' || category(e) === type));
   entries.sort((a,b) => Number(b.directory) - Number(a.directory) || collator.compare(a.name,b.name));
   const fragment = document.createDocumentFragment();
   entries.forEach(entry => fragment.append(card(entry)));
